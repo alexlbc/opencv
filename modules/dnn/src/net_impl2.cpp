@@ -619,7 +619,7 @@ void Net::Impl::finalizeGraph(const Ptr<Graph>& graph, bool useCUDA)
         // a dynamic op stays on CUDA only if getMemoryShapes() reads its value inputs through
         // argTensor(), i.e. the host copies forwardGraph() downloads before the op runs
         static const std::set<std::string> hostSizedDynamicOps = {
-            "Reshape2", "Expand2", "Squeeze", "Unsqueeze", "Slice2", "ConstantOfShape", "Tile2"
+            "Reshape2", "Expand2", "Squeeze", "Unsqueeze", "Slice2", "ConstantOfShape", "Tile2", "Resize2"
         };
         // Shape and the small ops on its values run on the host, so the dynamic ops they size never wait for the device
         static const std::set<std::string> hostShapeOpTypes = {
@@ -1687,8 +1687,12 @@ static void forwardOpCUDA(Net::Impl* netimpl, GraphImpl* gimpl, size_t opidx,
     }
     std::vector<UMat> inpG(inputs.size()), outG(outputs.size());
     for (size_t i = 0; i < inputs.size(); i++) {
-        if (inpMats[i].empty())
+        if (inpMats[i].empty()) {
+            // Shape can read the dimensions of a zero-element input without device storage.
+            if (inpMats[i].dims > 0 && inpMats[i].total() == 0)
+                inpG[i] = UMat(inpMats[i].dims, inpMats[i].size.p, inpMats[i].type());
             continue;
+        }
         netimpl->cudaUploadArg(inputs[i], inpMats[i]);   // H2D only if host-authoritative
         inpG[i] = netimpl->cudaDeviceBuffer(inputs[i]);
     }

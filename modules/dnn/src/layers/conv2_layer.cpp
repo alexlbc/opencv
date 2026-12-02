@@ -16,6 +16,7 @@
 #include <opencv2/dnn/layer.details.hpp>  // CV_DNN_REGISTER_EXEC_CLASS
 #ifdef HAVE_CUDA
 #include "../cuda4dnn/primitives/convolution.hpp"
+#include "fusion_cuda.hpp"
 using namespace cv::dnn::cuda4dnn;
 #endif
 
@@ -1205,7 +1206,8 @@ public:
             activationFunc != getActivationFunc(ACTIV_MISH) && activationFunc != getActivationFunc(ACTIV_TANH))
             return false;
         if (fastActivation != FAST_ACTIV_NONE && fastActivation != FAST_ACTIV_RELU &&
-            fastActivation != FAST_ACTIV_LEAKY_RELU && fastActivation != FAST_ACTIV_CLIP)
+            fastActivation != FAST_ACTIV_LEAKY_RELU && fastActivation != FAST_ACTIV_CLIP &&
+            fastActivation != FAST_ACTIV_PRELU)
             return false;
         return true;
     }
@@ -1260,7 +1262,8 @@ public:
         config.relu_negative_slope = 0.f;
         config.crelu_floor = 0.f; config.crelu_ceil = 0.f;
         config.power_exp = 1.f; config.power_scale = 1.f; config.power_shift = 0.f;
-        bool hasAct = fastActivation != FAST_ACTIV_NONE || activationFunc != nullptr;
+        const bool prelu = fastActivation == FAST_ACTIV_PRELU;
+        const bool hasAct = !prelu && (fastActivation != FAST_ACTIV_NONE || activationFunc != nullptr);
         if (activationFunc == getActivationFunc(ACTIV_SIGMOID)) {
             config.activation_type = ConvolutionConfiguration::ActivationType::SIGMOID;
         } else if (activationFunc == getActivationFunc(ACTIV_SWISH)) {
@@ -1289,9 +1292,17 @@ public:
         else
             config.fusion_mode = ConvolutionConfiguration::FusionMode::NONE;
 
-        return make_cuda_node<cuda4dnn::ConvolutionOp>(
-            targetId, std::move(context.stream), std::move(context.cudnn_handle),
-            config, filters, biasMat);
+        Ptr<BackendNode> conv = make_cuda_node<cuda4dnn::ConvolutionOp>(
+            targetId, context.stream, std::move(context.cudnn_handle), config, filters, biasMat);
+        if (!prelu)
+            return conv;
+
+        // cuDNN convolution cannot apply per-channel slopes itself.
+        Mat slopes(1, (int)activParams.size(), CV_32F, activParams.data());
+        Ptr<BackendNode> post = make_cuda_node<cuda4dnn::ChannelwiseReLUOp>(
+            targetId, context.stream, slopes.clone());
+        return makePtr<FusedPostOpNode>(conv.dynamicCast<CUDABackendNode>(),
+                                        post.dynamicCast<CUDABackendNode>());
     }
 #endif
 
