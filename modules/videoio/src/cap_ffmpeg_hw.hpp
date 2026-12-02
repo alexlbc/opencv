@@ -823,7 +823,10 @@ AVPixelFormat hw_get_format_callback(struct AVCodecContext *ctx, const enum AVPi
             for (int i = 0; fmt[i] != AV_PIX_FMT_NONE; i++) {
                 if (fmt[i] == hw_config->pix_fmt) {
                     if (hw_config->methods & AV_CODEC_HW_CONFIG_METHOD_HW_FRAMES_CTX) {
-                        ctx->sw_pix_fmt = HW_DEFAULT_SW_FORMAT;
+                        // NVDEC uses the decoder's software pixel format to select
+                        // the bit depth and frame pool format (e.g. P010 for Main10).
+                        if (hw_type != AV_HWDEVICE_TYPE_CUDA)
+                            ctx->sw_pix_fmt = HW_DEFAULT_SW_FORMAT;
                         ctx->hw_frames_ctx = hw_create_frames(ctx, ctx->hw_device_ctx, ctx->width, ctx->height, fmt[i]);
                         if (ctx->hw_frames_ctx) {
                             //ctx->sw_pix_fmt = ((AVHWFramesContext *)(ctx->hw_frames_ctx->data))->sw_format;
