@@ -1231,8 +1231,8 @@ public:
                     }
             };
             AAWeights py, px;
-            buildAAWeights(py, inH, outH, xsH, cubic, cubicCoeffA, coordTransModeE);
-            buildAAWeights(px, inW, outW, xsW, cubic, cubicCoeffA, coordTransModeE);
+            buildAAWeights(py, inH, outH, xsH, cubic, cubicCoeffA, coordTransModeE, tfCrop);
+            buildAAWeights(px, inW, outW, xsW, cubic, cubicCoeffA, coordTransModeE, tfCrop);
             fromAA(py, outH, t.taps_y, t.idx_y, t.w_y, t.oob_y);
             fromAA(px, outW, t.taps_x, t.idx_x, t.w_x, t.oob_x);
         } else if (interpolation == "nearest") {
@@ -1245,9 +1245,9 @@ public:
             };
             std::vector<int> mapY, mapX;
             buildNearestIndexMap(mapY, outH, inH, scaleHeight, outH, roi_start_y, roi_end_y,
-                                 coordTransModeE, nearestModeE, halfPixelCenters);
+                                 coordTransModeE, nearestModeE, tfCrop);
             buildNearestIndexMap(mapX, outW, inW, scaleWidth, outW, roi_start_x, roi_end_x,
-                                 coordTransModeE, nearestModeE, halfPixelCenters);
+                                 coordTransModeE, nearestModeE, tfCrop);
             fromMap(mapY, t.taps_y, t.idx_y, t.w_y, t.oob_y);
             fromMap(mapX, t.taps_x, t.idx_x, t.w_x, t.oob_x);
         } else if (linear) {
@@ -1267,9 +1267,9 @@ public:
             std::vector<float> ly, lx;
             std::vector<uint8_t> oy, ox;
             buildBilinearIndexAndLerp(y0, y1, ly, oy, outH, inH, scaleHeight, outH, roi_start_y, roi_end_y,
-                                      coordTransModeE, halfPixelCenters, tfCrop);
+                                      coordTransModeE, tfCrop);
             buildBilinearIndexAndLerp(x0, x1, lx, ox, outW, inW, scaleWidth, outW, roi_start_x, roi_end_x,
-                                      coordTransModeE, halfPixelCenters, tfCrop);
+                                      coordTransModeE, tfCrop);
             fromLerp(y0, y1, ly, oy, t.taps_y, t.idx_y, t.w_y, t.oob_y);
             fromLerp(x0, x1, lx, ox, t.taps_x, t.idx_x, t.w_x, t.oob_x);
         } else {
@@ -1292,9 +1292,9 @@ public:
             std::vector<std::array<float,4>> yw, xw;
             std::vector<uint8_t> oy, ox;
             buildCubicIndexAndWeights(yid, yw, oy, outH, inH, scaleHeight, outH, roi_start_y, roi_end_y,
-                                      coordTransModeE, halfPixelCenters, tfCrop, excludeOutside, cubicCoeffA);
+                                      coordTransModeE, tfCrop, excludeOutside, cubicCoeffA);
             buildCubicIndexAndWeights(xid, xw, ox, outW, inW, scaleWidth, outW, roi_start_x, roi_end_x,
-                                      coordTransModeE, halfPixelCenters, tfCrop, excludeOutside, cubicCoeffA);
+                                      coordTransModeE, tfCrop, excludeOutside, cubicCoeffA);
             fromCubic(yid, yw, oy, t.taps_y, t.idx_y, t.w_y, t.oob_y);
             fromCubic(xid, xw, ox, t.taps_x, t.idx_x, t.w_x, t.oob_x);
         }
