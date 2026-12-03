@@ -1867,6 +1867,56 @@ bool CvCapture_FFMPEG::retrieveFrame(int flag, unsigned char** data, int* step, 
     }
 #endif
 
+#if USE_AV_HW_CODECS && LIBSWSCALE_BUILD < CALC_FFMPEG_VERSION(6, 4, 100)
+    // Legacy swscale uses different chroma interpolation for NV12 and planar
+    // YUV420P. Decode the same samples through the software decoder's BGR path.
+    if (convertRGB && sw_picture && sw_picture->format == AV_PIX_FMT_NV12 &&
+        va_type == hw_type_to_va_type(AV_HWDEVICE_TYPE_CUDA) &&
+        (context->codec_id == AV_CODEC_ID_H264 || context->codec_id == AV_CODEC_ID_HEVC))
+    {
+        AVFrame* planar = av_frame_alloc();
+        if (planar)
+        {
+            planar->format = sw_picture->color_range == AVCOL_RANGE_JPEG ? AV_PIX_FMT_YUVJ420P : AV_PIX_FMT_YUV420P;
+            planar->width = sw_picture->width;
+            planar->height = sw_picture->height;
+        }
+        if (!planar || av_frame_get_buffer(planar, 32) < 0 ||
+            !sw_picture->data[0] || !sw_picture->data[1])
+        {
+            CV_LOG_ERROR(NULL, "Could not allocate planar NVDEC frame");
+            av_frame_free(&planar);
+            if (sw_picture != picture)
+                av_frame_free(&sw_picture);
+            return false;
+        }
+        av_image_copy_plane(planar->data[0], planar->linesize[0],
+                            sw_picture->data[0], sw_picture->linesize[0],
+                            sw_picture->width, sw_picture->height);
+        const int chroma_width = (sw_picture->width + 1) / 2;
+        const int chroma_height = (sw_picture->height + 1) / 2;
+        for (int row = 0; row < chroma_height; ++row)
+        {
+            const uint8_t* uv = sw_picture->data[1] + row * sw_picture->linesize[1];
+            uint8_t* u = planar->data[1] + row * planar->linesize[1];
+            uint8_t* v = planar->data[2] + row * planar->linesize[2];
+            for (int col = 0; col < chroma_width; ++col)
+            {
+                u[col] = uv[2 * col];
+                v[col] = uv[2 * col + 1];
+            }
+        }
+        planar->color_range = sw_picture->color_range;
+        planar->colorspace = sw_picture->colorspace;
+        planar->color_primaries = sw_picture->color_primaries;
+        planar->color_trc = sw_picture->color_trc;
+        planar->chroma_location = sw_picture->chroma_location;
+        if (sw_picture != picture)
+            av_frame_free(&sw_picture);
+        sw_picture = planar;
+    }
+#endif
+
     if (!sw_picture || !sw_picture->data[0])
     {
 #if USE_AV_HW_CODECS
