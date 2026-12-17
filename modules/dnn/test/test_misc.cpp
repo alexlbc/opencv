@@ -12,6 +12,9 @@
 #include <opencv2/core/opencl/ocl_defs.hpp>
 #include <opencv2/dnn/layer.details.hpp>  // CV_DNN_REGISTER_LAYER_CLASS
 #include <opencv2/dnn/shape_utils.hpp>
+#include <opencv2/core/utils/logger.hpp>
+#include <atomic>
+#include <cstring>
 
 namespace opencv_test { namespace {
 
@@ -888,6 +891,52 @@ static std::vector<EngineType> forwardOutputsEngines()
 }
 INSTANTIATE_TEST_CASE_P(/**/, Net_ForwardOutputsArePrivate, testing::ValuesIn(forwardOutputsEngines()));
 
+static std::atomic<int> unsupportedTargetWarnings(0);
+static void countUnsupportedTargetWarnings(cv::utils::logging::LogLevel level, const char*, const char*, int,
+                                           const char*, const char* message)
+{
+    if (level == cv::utils::logging::LOG_LEVEL_WARNING && message &&
+        std::strstr(message, "Targets are not supported by the new graph engine"))
+        unsupportedTargetWarnings++;
+}
+
+struct UnsupportedTargetWarningCounter
+{
+    cv::utils::logging::LogLevel prevLevel;
+    UnsupportedTargetWarningCounter()
+    {
+        prevLevel = cv::utils::logging::setLogLevel(cv::utils::logging::LOG_LEVEL_WARNING);
+        unsupportedTargetWarnings = 0;
+        cv::utils::logging::internal::replaceWriteLogMessageEx(countUnsupportedTargetWarnings);
+    }
+    ~UnsupportedTargetWarningCounter()
+    {
+        cv::utils::logging::internal::replaceWriteLogMessageEx(nullptr);
+        cv::utils::logging::setLogLevel(prevLevel);
+    }
+};
+
+// https://github.com/opencv/opencv/issues/30806
+TEST(Net, setPreferableTarget_CPU_no_warning_new_engine)
+{
+    if (static_cast<EngineType>(cv::utils::getConfigurationParameterSizeT(
+            "OPENCV_FORCE_DNN_ENGINE", ENGINE_AUTO)) == ENGINE_ORT)
+        throw SkipTestException("Test requires OpenCV new graph engine (not ENGINE_ORT)");
+
+    Net net = readNetFromONNX(findDataFile("dnn/onnx/models/top_k.onnx"), ENGINE_OPENCV);
+    ASSERT_FALSE(net.getMainGraph().empty());
+
+    UnsupportedTargetWarningCounter counter;
+
+    net.setPreferableTarget(DNN_TARGET_CPU);
+    net.setPreferableTarget(DNN_TARGET_CPU);
+    EXPECT_EQ(0, unsupportedTargetWarnings.load());
+
+    // non-CPU, non-CUDA targets are still reported as unsupported
+    net.setPreferableTarget(DNN_TARGET_OPENCL);
+    EXPECT_EQ(1, unsupportedTargetWarnings.load());
+}
+
 #ifdef HAVE_INF_ENGINE
 static const std::chrono::milliseconds async_timeout(10000);
 
@@ -1348,6 +1397,29 @@ TEST(Net, ShapeUtils_total_no_int32_overflow)
 
     size_t t = cv::dnn::total(shape);
     EXPECT_EQ(t, 2839019520llu);
+}
+
+// Results must not change after the re-plan (160 MB -> 80 MB), also with alternating batch sizes.
+TEST(Net, BufferReplanKeepsResults)
+{
+    applyTestTag(CV_TEST_TAG_MEMORY_512MB);
+    Net net = readNetFromONNX(findDataFile("dnn/onnx/models/buffer_replan.onnx"));
+    ASSERT_FALSE(net.empty());
+    Mat inp = blobFromNPY(findDataFile("dnn/onnx/data/input_buffer_replan.npy"));
+    Mat ref = blobFromNPY(findDataFile("dnn/onnx/data/output_buffer_replan.npy"));
+    // Two copies of the input: the model reduces over all axes, so the output is the same.
+    MatShape shape2 = inp.shape();
+    shape2[0] = 2;
+    Mat inp2(shape2, CV_32F);
+    for (int b = 0; b < 2; b++)
+        std::memcpy(inp2.ptr<float>(b), inp.ptr<float>(), inp.total() * sizeof(float));
+    const int batches[] = { 1, 1, 2, 1, 2, 1 };
+    for (int i = 0; i < 6; i++)
+    {
+        net.setInput(batches[i] == 1 ? inp : inp2);
+        Mat out = net.forward();
+        normAssert(ref, out, cv::format("inference %d, batch %d", i, batches[i]).c_str(), 1e-5, 1e-4);
+    }
 }
 
 }} // namespace

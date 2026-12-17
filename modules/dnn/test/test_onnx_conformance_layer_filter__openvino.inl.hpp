@@ -1938,6 +1938,8 @@ CASE(test_mean_one_input)
     SKIP;
 CASE(test_mean_two_inputs)
     SKIP;
+CASE(test_melweightmatrix)
+    SKIP;
 CASE(test_min_example)
     SKIP;
 CASE(test_min_float16)
@@ -3732,6 +3734,8 @@ CASE(test_causal_conv_with_state_kernel_size_one_expanded)
 CASE(test_causal_conv_with_state_short_input_no_past_state_expanded)
     SKIP;
 CASE(test_causal_conv_with_state_silu_expanded)
+    SKIP;
+CASE(test_causal_conv_with_state_silu_fp16_expanded)
     SKIP;
 CASE(test_causal_conv_with_state_silu_with_past_state_expanded)
     SKIP;
