@@ -3261,6 +3261,32 @@ TEST(Core_Norm, NORM_L2_8UC4)
     EXPECT_EQ(kNorm, cv::norm(a, b, NORM_L2));
 }
 
+// The sum of a long 8-bit row does not fit in 16 bits. The rows are longer than any register group,
+// so vector code that adds up a whole group in 16 bits overflows here.
+typedef testing::TestWithParam< tuple<int, int> > Core_NormL1_8bit;
+
+TEST_P(Core_NormL1_8bit, long_rows)
+{
+    const int depth = get<0>(GetParam());
+    const int cn = get<1>(GetParam());
+    const int len = 4096;
+    // |a| and |a - b| are the largest possible for the type
+    const int va = depth == CV_8U ? 255 : -128, vb = depth == CV_8U ? 0 : 127;
+    Mat a(1, len, CV_MAKETYPE(depth, cn), Scalar::all(va));
+    Mat b(1, len, CV_MAKETYPE(depth, cn), Scalar::all(vb));
+    Mat mask(1, len, CV_8U, Scalar(255));
+    const double norm_a = (double)len * cn * std::abs(va), norm_ab = (double)len * cn * 255;
+
+    EXPECT_EQ(norm_a, cv::norm(a, NORM_L1));
+    EXPECT_EQ(norm_a, cv::norm(a, NORM_L1, mask));
+    EXPECT_EQ(norm_ab, cv::norm(a, b, NORM_L1));
+    EXPECT_EQ(norm_ab, cv::norm(a, b, NORM_L1, mask));
+}
+
+INSTANTIATE_TEST_CASE_P(/**/, Core_NormL1_8bit, testing::Combine(
+    testing::Values(CV_8U, CV_8S),
+    testing::Values(1, 3, 4)));
+
 // cv_abs() must return the magnitude for every input, including the lowest value of each signed
 // type, where the magnitude is not representable in that type and std::abs() is undefined.
 TEST(Core_CvAbs, lowest_signed_values)
@@ -3999,6 +4025,25 @@ TEST(Core_MeanStdDev, regression_multichannel)
         EXPECT_EQ(0, cv::norm(dst_m, ref_m, NORM_L1));
         EXPECT_EQ(0, cv::norm(dst_sd, ref_sd, NORM_L1));
     }
+}
+
+TEST(Core_MeanStdDev, four_channels_without_mean)
+{
+    uchar pixels[] = { 1, 2, 3, 4, 3, 6, 9, 12 };
+    Mat src(1, 2, CV_8UC4, pixels);
+    Scalar sd;
+    meanStdDev(src, noArray(), sd);
+    EXPECT_EQ(Scalar(1, 2, 3, 4), sd);
+}
+
+TEST(Core_MeanStdDev, four_channels_zero_mask)
+{
+    Mat src(1, 2, CV_8UC4, Scalar::all(42));
+    Mat mask = Mat::zeros(src.size(), CV_8U);
+    Scalar m = Scalar::all(-1), sd = Scalar::all(-1);
+    meanStdDev(src, m, sd, mask);
+    EXPECT_EQ(Scalar::all(0), m);
+    EXPECT_EQ(Scalar::all(0), sd);
 }
 
 TEST(Core_MeanStdDev, bool_input)

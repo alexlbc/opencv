@@ -122,6 +122,24 @@ public:
     the resolved interpolation mode. @p M is valid for the duration of the call. */
     virtual bool warpAffine(const UMat& src, UMat& dst, const double M[6], int interpolation,
                             int borderType, const Scalar& borderValue, Stream& stream);
+    /** @brief cv::boxFilter into @p dst of the depth the caller created it with, with its arguments as given.
+    A negative @p anchor coordinate means the window's center. @p borderType may carry BORDER_ISOLATED; with it
+    and @p normalize, an input of one row or column takes a window of 1 along it, as cv::boxFilter does. */
+    virtual bool boxFilter(const UMat& src, UMat& dst, Size ksize, Point anchor, bool normalize, int borderType,
+                           Stream& stream);
+    /** @brief cv::bilateralFilter with its arguments as given: the radius is @p d / 2, or
+    cvRound(1.5 * @p sigmaSpace) when @p d <= 0, and at least 1. The operation declines unless @p sigmaColor and
+    @p sigmaSpace are both above 1e-6; the CPU handles the identity copy for small sigmas. @p borderType may carry
+    BORDER_ISOLATED. */
+    virtual bool bilateralFilter(const UMat& src, UMat& dst, int d, double sigmaColor, double sigmaSpace,
+                                 int borderType, Stream& stream);
+    /** @brief cv::resize with the classic parameters to the size of @p dst, with the scales and interpolation
+    cv::resize resolved from its own: @p inv_scale_x is dst/src along x, INTER_LINEAR_EXACT stays only for
+    integer depths. As on the CPU, INTER_LINEAR at an exact 2x decimation whose blocks stay inside the image
+    averages 2x2 blocks as INTER_AREA does, INTER_AREA that enlarges along either axis is bilinear with
+    INTER_AREA's source coordinates, and an equal size is a copy. */
+    virtual bool resize(const UMat& src, UMat& dst, double inv_scale_x, double inv_scale_y, int interpolation,
+                        Stream& stream);
 };
 
 /** @brief For the hooks of cv:: functions: whether the output @p dst of size @p size and type
